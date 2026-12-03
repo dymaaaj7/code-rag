@@ -1,0 +1,16 @@
+__pycache__/
+*.egg-info/
+/build/
+/dist/
+/venv/
+/.venv/
+.env
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+/evals/repos/
+
+# Editors / local tools
+.vscode/
+.idea/
+.claude/settings.local.json
