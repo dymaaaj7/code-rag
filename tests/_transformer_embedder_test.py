@@ -22,3 +22,8 @@ def test_model_ignores_padding(embedder: TransformerEmbedder) -> None:
     alone = embedder.embed(["def add(a, b): return a + b"])[0]
     padded = embedder.embed(["def add(a, b): return a + b", "x = 1\n" * 200])[0]
     np.testing.assert_allclose(alone, padded, atol=1e-4)
+
+
+def test_no_texts_need_no_model() -> None:
+    vectors = TransformerEmbedder("no-such/model").embed([])
+    assert vectors.size == 0, "Expected no vectors."

@@ -2,12 +2,11 @@
 
 import hashlib
 import logging
-from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
-from ._embedder_base import Embedder, Vectors
+from ._embedder_base import EmbedderBase, Vectors
 
 logger = logging.getLogger(__name__)
 
@@ -15,14 +14,18 @@ DEFAULT_CACHE_DIR = Path.home() / ".cache" / "code-rag"
 """Where ``CachedEmbedder`` keeps its vectors, one file per model."""
 
 
-class CachedEmbedder:
+class CachedEmbedder(EmbedderBase):
     """Wraps an embedder and keeps its vectors in a file between runs.
 
     Vectors are stored by the SHA-256 of their text, so no text is embedded
     twice.
     """
 
-    def __init__(self, embedder: Embedder, path: Path | None = None) -> None:
+    def __init__(
+        self,
+        embedder: EmbedderBase,
+        path: Path | None = None,
+    ) -> None:
         """Initialize the instance and load the cache file, if it exists.
 
         Parameters
@@ -49,7 +52,7 @@ class CachedEmbedder:
         """Get the identifier of the wrapped model."""
         return self._embedder.model_name
 
-    def embed(self, texts: Sequence[str]) -> Vectors:
+    def embed(self, texts: list[str]) -> Vectors:
         """Embed ``texts``, computing only the ones that are not cached.
 
         Parameters
@@ -62,6 +65,9 @@ class CachedEmbedder:
         Vectors
             One L2-normalized row per text.
         """
+        if not texts:
+            return np.zeros((0, 0), dtype=np.float32)
+
         keys = [hashlib.sha256(text.encode()).hexdigest() for text in texts]
         missing = {
             k: t
@@ -76,12 +82,17 @@ class CachedEmbedder:
             )
             vectors = self._embedder.embed(list(missing.values()))
             self._vectors.update(zip(missing, vectors, strict=True))
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._save()
+
+        return np.stack([self._vectors[k] for k in keys])
+
+    def _save(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = self._path.with_name(f"{self._path.name}.tmp")
+        with temp_path.open("wb") as file:
             np.savez(
-                self._path,
+                file,
                 keys=np.array(list(self._vectors)),
                 vectors=np.stack(list(self._vectors.values())),
             )
-        if not keys:
-            return np.zeros((0, 0), dtype=np.float32)
-        return np.stack([self._vectors[k] for k in keys])
+        temp_path.replace(self._path)
