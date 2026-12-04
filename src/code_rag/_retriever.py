@@ -1,5 +1,6 @@
 """Searching a repository by keywords, meaning, or both."""
 
+import math
 import os
 from pathlib import Path
 
@@ -7,7 +8,6 @@ import numpy as np
 
 from ._bm25_index import BM25Index
 from ._code_parser import CodeParser
-from ._context_packer import pack_context
 from ._embedder_base import EmbedderBase, Vectors
 from ._models import Chunk, RetrievedContext, SearchMode, SearchResult
 
@@ -16,6 +16,9 @@ HYBRID_CANDIDATES = 50
 
 RRF_K = 60
 """Damping constant of reciprocal rank fusion, as in the original paper."""
+
+CHARS_PER_TOKEN = 3.0
+"""Characters per token assumed when estimating the size of the context."""
 
 EXCLUDED_DIRS = frozenset(
     {"venv", "env", "__pycache__", "build", "dist", "site-packages"},
@@ -185,7 +188,7 @@ class Retriever:
         query
             What to look for; natural language or identifiers.
         token_budget
-            Maximum estimated number of tokens of code.
+            Maximum estimated number of tokens in the packed text.
         candidates
             Number of search results to choose from.
         mode
@@ -196,9 +199,34 @@ class Retriever:
         RetrievedContext
             The selected chunks, ready to put in a prompt.
         """
-        return pack_context(
-            self.search(query, limit=candidates, mode=mode),
-            token_budget,
+        selected: list[SearchResult] = []
+        blocks: list[str] = []
+        tokens = 0
+        for result in self.search(query, limit=candidates, mode=mode):
+            chunk = result.chunk
+            if any(
+                s.chunk.file_path == chunk.file_path
+                and s.chunk.start_line <= chunk.end_line
+                and chunk.start_line <= s.chunk.end_line
+                for s in selected
+            ):
+                continue
+            block = (
+                f"### {chunk.file_path}:{chunk.start_line}-{chunk.end_line} "
+                f"({chunk.kind.value} {chunk.qualified_name})\n"
+                f"```python\n{chunk.code}\n```\n"
+            )
+            block_tokens = math.ceil(len(block) / CHARS_PER_TOKEN)
+            if tokens + block_tokens > token_budget:
+                continue
+            selected.append(result)
+            blocks.append(block)
+            tokens += block_tokens
+
+        return RetrievedContext(
+            text="\n".join(blocks),
+            results=selected,
+            tokens=tokens,
         )
 
     def _search_vectors(

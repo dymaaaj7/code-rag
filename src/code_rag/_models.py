@@ -9,8 +9,13 @@ class ChunkKind(StrEnum):
     """Kind of code chunk extracted from a Python file."""
 
     FUNCTION = "function"
+    """Function outside a class, at module level or nested in a function."""
+
     METHOD = "method"
+    """Function defined directly in a class body."""
+
     CLASS = "class"
+    """Class, including the code of its methods."""
 
 
 class SearchMode(StrEnum):
