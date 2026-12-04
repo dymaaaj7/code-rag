@@ -1,9 +1,18 @@
+import math
 from pathlib import Path
 
 import pytest
 
 from .conftest import FIXTURE_REPO
-from code_rag import RRF_K, Retriever, SearchMode, TransformerEmbedder
+from code_rag import (
+    CHARS_PER_TOKEN,
+    RRF_K,
+    Chunk,
+    ChunkKind,
+    Retriever,
+    SearchMode,
+    TransformerEmbedder,
+)
 
 
 def test_from_repo_skips_excluded_dirs(
@@ -49,6 +58,61 @@ def test_context_packs_the_best_chunks(retriever: Retriever) -> None:
     assert "### shop/auth.py:" in context.text
 
 
+def test_context_formats_chunks_as_markdown() -> None:
+    retriever = Retriever([_chunk("load", 3, 5, "def load(): pass")])
+    context = retriever.context("load")
+    assert context.text == (
+        "### app.py:3-5 (function load)\n```python\ndef load(): pass\n```\n"
+    )
+    assert context.tokens == math.ceil(len(context.text) / CHARS_PER_TOKEN)
+
+
+def test_context_skips_what_does_not_fit() -> None:
+    big = _chunk("big", 1, 10, "cache " * 1000)
+    small = _chunk("small", 20, 22, "cache")
+    retriever = Retriever([big, small])
+    ranked = [r.chunk.qualified_name for r in retriever.search("cache")]
+    assert ranked == ["big", "small"], "Big chunk should rank first."
+
+    context = retriever.context("cache", token_budget=200)
+    assert [r.chunk.qualified_name for r in context.results] == ["small"]
+    assert context.tokens <= 200  # noqa: PLR2004
+
+
+def test_context_skips_chunks_overlapping_a_selected_one() -> None:
+    method = _chunk(
+        "Cart.total",
+        5,
+        8,
+        "def total(self): return sum(price)",
+        kind=ChunkKind.METHOD,
+    )
+    cls = _chunk(
+        "Cart",
+        1,
+        20,
+        "class Cart:\n    def total(self): return sum(price)\n"
+        "    def clear(self): items = []",
+        kind=ChunkKind.CLASS,
+    )
+    helper = _chunk("helper", 30, 31, "def helper(): return price")
+    retriever = Retriever([cls, method, helper])
+    ranked = [r.chunk.qualified_name for r in retriever.search("total price")]
+    assert ranked == ["Cart.total", "Cart", "helper"], "Unexpected ranking."
+
+    context = retriever.context("total price")
+    assert [r.chunk.qualified_name for r in context.results] == [
+        "Cart.total",
+        "helper",
+    ]
+
+
+def test_context_of_empty_repo_is_empty() -> None:
+    context = Retriever([]).context("anything")
+    assert context.text == ""
+    assert context.results == []
+
+
 def test_from_repo_rejects_missing_dir(tmp_path: Path) -> None:
     with pytest.raises(NotADirectoryError):
         Retriever.from_repo(tmp_path / "missing")
@@ -83,3 +147,22 @@ def test_modes_other_than_bm25_need_an_embedder() -> None:
     bare = Retriever(Retriever.from_repo(FIXTURE_REPO).chunks)
     with pytest.raises(ValueError, match="needs an embedder"):
         bare.search("cart", mode=SearchMode.HYBRID)
+
+
+def _chunk(
+    name: str,
+    start: int,
+    end: int,
+    code: str,
+    *,
+    kind: ChunkKind = ChunkKind.FUNCTION,
+) -> Chunk:
+    return Chunk(
+        file_path="app.py",
+        kind=kind,
+        qualified_name=name,
+        docstring=None,
+        start_line=start,
+        end_line=end,
+        code=code,
+    )
