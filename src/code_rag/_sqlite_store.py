@@ -56,7 +56,13 @@ class SQLiteStore:
         self._connection.executescript(SCHEMA)
 
     def __enter__(self) -> Self:
-        """Return the store itself."""
+        """Enter the ``with`` block.
+
+        Returns
+        -------
+        Self
+            The store itself.
+        """
         return self
 
     def __exit__(
@@ -110,7 +116,13 @@ class SQLiteStore:
             )
 
     def get_file_hashes(self) -> dict[str, str]:
-        """Get the SHA-256 of every stored file, by its path."""
+        """Get the SHA-256 of every stored file.
+
+        Returns
+        -------
+        dict[str, str]
+            Hash of each file, by its path relative to the repository root.
+        """
         rows = self._connection.execute("SELECT path, sha256 FROM files")
 
         return {row["path"]: row["sha256"] for row in rows}

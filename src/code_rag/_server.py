@@ -52,7 +52,23 @@ def create_app(retriever: Retriever, client: OpenAI, model: str) -> FastAPI:
 
     @app.post("/api/context")
     def get_context(request: QuestionRequest) -> RetrievedContext:
-        """Get the code chunks the LLM would get for the question."""
+        """Get the code chunks the LLM would get for the question.
+
+        Parameters
+        ----------
+        request
+            The question and how to search for it.
+
+        Returns
+        -------
+        RetrievedContext
+            The chunks and the text made from them.
+
+        Raises
+        ------
+        HTTPException
+            If the question is empty (400).
+        """
         try:
             return retriever.get_context(
                 request.question,
@@ -64,7 +80,23 @@ def create_app(retriever: Retriever, client: OpenAI, model: str) -> FastAPI:
 
     @app.post("/api/ask")
     def ask(request: QuestionRequest) -> StreamingResponse:
-        """Answer the question with the LLM, streamed as it is generated."""
+        """Answer the question with the LLM, streamed as it is generated.
+
+        Parameters
+        ----------
+        request
+            The question and how to search for it.
+
+        Returns
+        -------
+        StreamingResponse
+            The answer as plain text, sent as the LLM writes it.
+
+        Raises
+        ------
+        HTTPException
+            If the question is empty (400) or no code matches it (404).
+        """
         context = get_context(request)
         if not context.results:
             raise HTTPException(HTTPStatus.NOT_FOUND, "No results.")
