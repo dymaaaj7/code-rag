@@ -1,9 +1,10 @@
-"""Retrieval-augmented generation over a code repository, built from scratch."""
+"""Retrieval-augmented generation over a code repository."""
 
 from ._answer import SYSTEM_PROMPT, generate_answer
 from ._bm25_index import K1, STOP_WORDS, B, BM25Index, tokenize
 from ._code_parser import CodeParser
 from ._embedder_base import EmbedderBase, Vectors
+from ._mcp_server import INSTRUCTIONS, PREVIEW_LINES, create_mcp_server
 from ._models import (
     Chunk,
     ChunkKind,

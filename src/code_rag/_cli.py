@@ -1,4 +1,4 @@
-"""Command-line interface: ``code-rag search|context|ask|serve REPO``."""
+"""Command-line interface: ``code-rag COMMAND REPO``."""
 
 import argparse
 import logging
@@ -11,13 +11,14 @@ import uvicorn
 from dotenv import find_dotenv, load_dotenv
 
 from ._answer import generate_answer
+from ._mcp_server import create_mcp_server
 from ._models import SearchMode
 from ._retriever import Retriever
 from ._server import create_app
 from ._transformer_embedder import DEFAULT_MODEL, TransformerEmbedder
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: C901
+def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911
     """Run the command-line interface.
 
     Parameters
@@ -60,6 +61,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         description="Find the code relevant to a question, and answer it.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser(
+        "index",
+        parents=[common],
+        help="index the repository, or bring its index up to date",
+    )
     search = sub.add_parser(
         "search",
         parents=[common],
@@ -85,6 +91,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         help="serve the web API on localhost",
     )
     serve.add_argument("--port", type=int, default=8000)
+    sub.add_parser(
+        "mcp",
+        parents=[common],
+        help="serve the search tools to AI agents over MCP (stdio)",
+    )
 
     args = parser.parse_args(argv)
 
@@ -107,6 +118,16 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
     embedder = TransformerEmbedder(
         model_name=os.environ.get("EMBEDDING_MODEL", DEFAULT_MODEL),
     )
+    if args.command == "mcp":
+        try:
+            mcp_server = create_mcp_server(args.repo, embedder, db_path=args.db)
+        except NotADirectoryError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+
+        mcp_server.run("stdio")
+        return 0
+
     try:
         retriever = Retriever.from_repo(args.repo, embedder, db_path=args.db)
         if args.command == "search":
@@ -121,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
     except (NotADirectoryError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+    if args.command == "index":
+        print(f"{len(retriever.chunks)} chunks in the index")
+        return 0
 
     if args.command == "serve":
         uvicorn.run(

@@ -85,3 +85,8 @@ def test_ask_answers_with_citations(
     )
     assert code == 0
     assert "shop/auth.py" in capsys.readouterr().out, "Answer cites no code."
+
+
+def test_index(capsys: pytest.CaptureFixture[str], db_path: Path) -> None:
+    assert main(["index", str(FIXTURE_REPO), "--db", str(db_path)]) == 0
+    assert capsys.readouterr().out.endswith("chunks in the index\n")

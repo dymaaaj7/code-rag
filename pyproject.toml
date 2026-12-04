@@ -13,6 +13,7 @@ dependencies = [
     "openai>=1.0",
     "pydantic>=2.7",
     "fastapi",
+    "mcp>=2.3,<3",
     "python-dotenv",
     "torch",
     "transformers>=4.40,<5",
