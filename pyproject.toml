@@ -116,8 +116,6 @@ extend-ignore = [
     "D413",    # We don't want docstrings to end with an empty line
     "EM101",   # Exception must not use a string literal
     "EM102",   # Exception must not use a f-string literal
-    "FBT001",  # Boolean-typed positional argument in function definition
-    "FBT002",  # Boolean default positional argument in function definition
     "PLR0912", # We don't want to restrict the number of branches
     "PLR0913", # We don't want to restrict the number of function arguments
     "PLR0915", # We don't want to restrict the number of statements
