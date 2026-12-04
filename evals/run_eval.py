@@ -71,7 +71,7 @@ def main() -> None:
         if any(m != SearchMode.BM25 for m in modes)
         else None
     )
-    retriever = Retriever.from_repo(REPO, embedder)
+    retriever = Retriever.from_repo(REPO, embedder=embedder)
 
     ranks: dict[SearchMode, list[int | None]] = {}
     hits: dict[SearchMode, dict[int, int]] = {}
@@ -80,7 +80,11 @@ def main() -> None:
         hits[mode] = dict.fromkeys(BUDGETS, 0)
         for q in queries:
             relevant = set(q["relevant"])
-            results = retriever.search(q["query"], max(K_VALUES), mode=mode)
+            results = retriever.search(
+                q["query"],
+                limit=max(K_VALUES),
+                mode=mode,
+            )
             ranks[mode].append(
                 next(
                     (
@@ -93,7 +97,11 @@ def main() -> None:
                 ),
             )
             for budget in BUDGETS:
-                context = retriever.context(q["query"], budget, mode=mode)
+                context = retriever.context(
+                    q["query"],
+                    token_budget=budget,
+                    mode=mode,
+                )
                 hits[mode][budget] += any(
                     f"{r.chunk.file_path}::{r.chunk.qualified_name}" in relevant
                     for r in context.results

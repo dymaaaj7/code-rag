@@ -1,5 +1,6 @@
 __pycache__/
 *.egg-info/
+!/tests/fixtures/sample_repo/*.egg-info/
 /build/
 /dist/
 /venv/

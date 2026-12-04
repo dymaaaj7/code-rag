@@ -3,14 +3,12 @@ from pathlib import Path
 import pytest
 
 from .conftest import FIXTURE_REPO
-from code_rag import RRF_K, Retriever, SearchMode
+from code_rag import RRF_K, Retriever, SearchMode, TransformerEmbedder
 
 
 def test_from_repo_skips_excluded_dirs(
     retriever: Retriever,
 ) -> None:
-    names = {c.qualified_name for c in retriever.chunks}
-    assert "should_not_be_indexed" not in names, "site-packages was indexed."
     assert {c.file_path for c in retriever.chunks} == {
         "shop/auth.py",
         "shop/cart.py",
@@ -56,6 +54,14 @@ def test_from_repo_rejects_missing_dir(tmp_path: Path) -> None:
         Retriever.from_repo(tmp_path / "missing")
 
 
+def test_empty_repo_finds_nothing(
+    tmp_path: Path,
+    embedder: TransformerEmbedder,
+) -> None:
+    empty = Retriever.from_repo(tmp_path, embedder=embedder)
+    assert empty.search("cart", mode=SearchMode.HYBRID) == []
+
+
 def test_embeddings_mode(retriever: Retriever) -> None:
     results = retriever.search("hash password", mode=SearchMode.EMBEDDINGS)
     assert results[0].chunk.qualified_name == "hash_password"
@@ -64,9 +70,9 @@ def test_embeddings_mode(retriever: Retriever) -> None:
 
 def test_hybrid_fuses_both_rankings(retriever: Retriever) -> None:
     query = "hash password"
-    keyword = retriever.search(query, 5, mode=SearchMode.BM25)
-    semantic = retriever.search(query, 5, mode=SearchMode.EMBEDDINGS)
-    hybrid = retriever.search(query, 5, mode=SearchMode.HYBRID)
+    keyword = retriever.search(query, limit=5, mode=SearchMode.BM25)
+    semantic = retriever.search(query, limit=5, mode=SearchMode.EMBEDDINGS)
+    hybrid = retriever.search(query, limit=5, mode=SearchMode.HYBRID)
     assert keyword[0].chunk == semantic[0].chunk == hybrid[0].chunk, (
         "Top results differ."
     )

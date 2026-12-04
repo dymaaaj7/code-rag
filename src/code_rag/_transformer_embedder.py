@@ -33,7 +33,7 @@ class TransformerEmbedder(EmbedderBase):
     The model is loaded on the first call to :meth:`embed`.
     """
 
-    def __init__(self, model_name: str = DEFAULT_MODEL) -> None:
+    def __init__(self, *, model_name: str = DEFAULT_MODEL) -> None:
         """Initialize the instance.
 
         Parameters

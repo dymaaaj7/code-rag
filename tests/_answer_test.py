@@ -9,7 +9,7 @@ def test_answer_streams_and_cites_the_code(
     llm_model: str,
 ) -> None:
     question = "How are passwords stored?"
-    context = retriever.context(question, 1000)
+    context = retriever.context(question, token_budget=1000)
     parts = list(answer(question, context, llm_client, llm_model))
 
     assert len(parts) > 1, "Answer was not streamed."

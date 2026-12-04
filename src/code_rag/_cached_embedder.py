@@ -24,6 +24,7 @@ class CachedEmbedder(EmbedderBase):
     def __init__(
         self,
         embedder: EmbedderBase,
+        *,
         path: Path | None = None,
     ) -> None:
         """Initialize the instance and load the cache file, if it exists.

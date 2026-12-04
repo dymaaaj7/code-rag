@@ -25,5 +25,5 @@ def test_model_ignores_padding(embedder: TransformerEmbedder) -> None:
 
 
 def test_no_texts_need_no_model() -> None:
-    vectors = TransformerEmbedder("no-such/model").embed([])
+    vectors = TransformerEmbedder(model_name="no-such/model").embed([])
     assert vectors.size == 0, "Expected no vectors."

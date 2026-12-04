@@ -93,9 +93,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
             if mode == SearchMode.BM25
             else CachedEmbedder(TransformerEmbedder())
         )
-        retriever = Retriever.from_repo(args.repo, embedder)
+        retriever = Retriever.from_repo(args.repo, embedder=embedder)
         if args.command == "search":
-            results = retriever.search(args.query, args.limit, mode=mode)
+            results = retriever.search(args.query, limit=args.limit, mode=mode)
             for result in results:
                 chunk = result.chunk
                 print(
@@ -107,7 +107,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901
                 return 1
             return 0
 
-        context = retriever.context(args.query, args.budget, mode=mode)
+        context = retriever.context(
+            args.query,
+            token_budget=args.budget,
+            mode=mode,
+        )
         print(
             f"{len(context.results)} chunks, ~{context.tokens} tokens",
             file=sys.stderr,
