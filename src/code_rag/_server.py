@@ -1,15 +1,20 @@
 """Web API: the search and the answers over HTTP, for the browser UI."""
 
 from http import HTTPStatus
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAI
 from pydantic import BaseModel
 
 from ._answer import generate_answer
 from ._models import RetrievedContext, SearchMode
 from ._retriever import Retriever
+
+UI_DIR = Path(__file__).parent / "ui"
+"""Web UI built by ``npm run build`` in ``frontend/``, served at ``/``."""
 
 
 class QuestionRequest(BaseModel):
@@ -40,7 +45,8 @@ def create_app(retriever: Retriever, client: OpenAI, model: str) -> FastAPI:
     Returns
     -------
     FastAPI
-        Application with the ``/api/context`` and ``/api/ask`` endpoints.
+        Application with the ``/api/context`` and ``/api/ask`` endpoints,
+        and the web UI at ``/`` if it is built.
     """
     app = FastAPI(title="code-rag")
 
@@ -67,5 +73,8 @@ def create_app(retriever: Retriever, client: OpenAI, model: str) -> FastAPI:
             generate_answer(request.question, context, client, model),
             media_type="text/plain",
         )
+
+    if UI_DIR.is_dir():
+        app.mount("/", StaticFiles(directory=UI_DIR, html=True), name="ui")
 
     return app
