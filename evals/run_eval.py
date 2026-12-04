@@ -23,14 +23,31 @@ import json
 import subprocess
 from pathlib import Path
 
-from code_rag import CachedEmbedder, Retriever, SearchMode, TransformerEmbedder
+from code_rag import (
+    CachedEmbedder,
+    Chunk,
+    Retriever,
+    SearchMode,
+    TransformerEmbedder,
+)
 
 HERE = Path(__file__).parent
+"""Folder of this script and the labelled questions."""
+
 REPO = HERE / "repos" / "flask"
+"""Where Flask is cloned; ignored by git."""
+
 REPO_URL = "https://github.com/pallets/flask.git"
+"""Flask repository to clone."""
+
 REPO_TAG = "3.1.0"
+"""Flask release the questions were labelled against."""
+
 K_VALUES = (1, 5, 10)
+"""Cutoffs for Recall@k; the largest is also the cutoff for MRR."""
+
 BUDGETS = (2000, 4000)
+"""Token budgets at which the context hit is measured."""
 
 
 def main() -> None:
@@ -64,7 +81,7 @@ def main() -> None:
             ],
             check=True,
         )
-    queries = json.loads((HERE / "flask_queries.json").read_text())
+    questions = json.loads((HERE / "flask_queries.json").read_text())
     modes = [SearchMode(m) for m in args.modes]
     embedder = (
         CachedEmbedder(TransformerEmbedder())
@@ -78,38 +95,34 @@ def main() -> None:
     for mode in modes:
         ranks[mode] = []
         hits[mode] = dict.fromkeys(BUDGETS, 0)
-        for q in queries:
-            relevant = set(q["relevant"])
+        for question in questions:
+            relevant = set(question["relevant"])
             results = retriever.search(
-                q["query"],
+                question["query"],
                 limit=max(K_VALUES),
                 mode=mode,
             )
-            ranks[mode].append(
-                next(
-                    (
-                        i
-                        for i, r in enumerate(results, 1)
-                        if f"{r.chunk.file_path}::{r.chunk.qualified_name}"
-                        in relevant
-                    ),
-                    None,
-                ),
-            )
+            found = [
+                rank
+                for rank, result in enumerate(results, start=1)
+                if _chunk_id(result.chunk) in relevant
+            ]
+            ranks[mode].append(found[0] if found else None)
             for budget in BUDGETS:
                 context = retriever.get_context(
-                    q["query"],
+                    question["query"],
                     token_budget=budget,
                     mode=mode,
                 )
                 hits[mode][budget] += any(
-                    f"{r.chunk.file_path}::{r.chunk.qualified_name}" in relevant
-                    for r in context.results
+                    _chunk_id(result.chunk) in relevant
+                    for result in context.results
                 )
 
-    n = len(queries)
+    total = len(questions)
     print(
-        f"\nFlask {REPO_TAG}: {len(retriever.chunks)} chunks, {n} questions\n",
+        f"\nFlask {REPO_TAG}: {len(retriever.chunks)} chunks, "
+        f"{total} questions\n",
     )
     recall_cols = " | ".join(f"Recall@{k}" for k in K_VALUES)
     budget_cols = " | ".join(f"Context hit @{b}" for b in BUDGETS)
@@ -118,11 +131,12 @@ def main() -> None:
     for mode in modes:
         cells = [
             *(
-                sum(r is not None and r <= k for r in ranks[mode]) / n
+                sum(rank is not None and rank <= k for rank in ranks[mode])
+                / total
                 for k in K_VALUES
             ),
-            sum(1 / r for r in ranks[mode] if r is not None) / n,
-            *(hits[mode][b] / n for b in BUDGETS),
+            sum(1 / rank for rank in ranks[mode] if rank is not None) / total,
+            *(hits[mode][budget] / total for budget in BUDGETS),
         ]
         print(
             f"| {mode.value} | " + " | ".join(f"{c:.2f}" for c in cells) + " |",
@@ -130,8 +144,12 @@ def main() -> None:
     if args.verbose:
         for mode in modes:
             print(f"\n{mode.value}:")
-            for q, rank in zip(queries, ranks[mode], strict=True):
-                print(f"  {rank or '-':>2}  {q['query']}")
+            for question, rank in zip(questions, ranks[mode], strict=True):
+                print(f"  {rank or '-':>2}  {question['query']}")
+
+
+def _chunk_id(chunk: Chunk) -> str:
+    return f"{chunk.file_path}::{chunk.qualified_name}"
 
 
 if __name__ == "__main__":
