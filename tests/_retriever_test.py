@@ -52,7 +52,7 @@ def test_query_without_known_words_returns_nothing(
 
 
 def test_context_packs_the_best_chunks(retriever: Retriever) -> None:
-    context = retriever.context("verify password hash", token_budget=300)
+    context = retriever.get_context("verify password hash", token_budget=300)
     assert context.results
     assert context.tokens <= 300, "Context is over budget."  # noqa: PLR2004
     assert "### shop/auth.py:" in context.text
@@ -60,7 +60,7 @@ def test_context_packs_the_best_chunks(retriever: Retriever) -> None:
 
 def test_context_formats_chunks_as_markdown() -> None:
     retriever = Retriever([_chunk("load", 3, 5, "def load(): pass")])
-    context = retriever.context("load")
+    context = retriever.get_context("load")
     assert context.text == (
         "### app.py:3-5 (function load)\n```python\ndef load(): pass\n```\n"
     )
@@ -74,7 +74,7 @@ def test_context_skips_what_does_not_fit() -> None:
     ranked = [r.chunk.qualified_name for r in retriever.search("cache")]
     assert ranked == ["big", "small"], "Big chunk should rank first."
 
-    context = retriever.context("cache", token_budget=200)
+    context = retriever.get_context("cache", token_budget=200)
     assert [r.chunk.qualified_name for r in context.results] == ["small"]
     assert context.tokens <= 200  # noqa: PLR2004
 
@@ -100,7 +100,7 @@ def test_context_skips_chunks_overlapping_a_selected_one() -> None:
     ranked = [r.chunk.qualified_name for r in retriever.search("total price")]
     assert ranked == ["Cart.total", "Cart", "helper"], "Unexpected ranking."
 
-    context = retriever.context("total price")
+    context = retriever.get_context("total price")
     assert [r.chunk.qualified_name for r in context.results] == [
         "Cart.total",
         "helper",
@@ -108,7 +108,7 @@ def test_context_skips_chunks_overlapping_a_selected_one() -> None:
 
 
 def test_context_of_empty_repo_is_empty() -> None:
-    context = Retriever([]).context("anything")
+    context = Retriever([]).get_context("anything")
     assert context.text == ""
     assert context.results == []
 

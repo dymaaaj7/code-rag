@@ -17,7 +17,7 @@ what you would look for, instead of guessing."""
 """Instructions for the LLM: answer only from the given code, and cite it."""
 
 
-def answer(
+def generate_answer(
     question: str,
     context: RetrievedContext,
     client: OpenAI,
@@ -30,7 +30,7 @@ def answer(
     question
         The user's question.
     context
-        Code chunks from :meth:`Retriever.context`.
+        Code chunks from :meth:`Retriever.get_context`.
     client
         Client pointed at any provider with an OpenAI-compatible chat API.
     model

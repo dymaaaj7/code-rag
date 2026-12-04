@@ -1,6 +1,6 @@
 from openai import OpenAI
 
-from code_rag import Retriever, answer
+from code_rag import Retriever, generate_answer
 
 
 def test_answer_streams_and_cites_the_code(
@@ -9,8 +9,8 @@ def test_answer_streams_and_cites_the_code(
     llm_model: str,
 ) -> None:
     question = "How are passwords stored?"
-    context = retriever.context(question, token_budget=1000)
-    parts = list(answer(question, context, llm_client, llm_model))
+    context = retriever.get_context(question, token_budget=1000)
+    parts = list(generate_answer(question, context, llm_client, llm_model))
 
     assert len(parts) > 1, "Answer was not streamed."
     assert "shop/auth.py" in "".join(parts), "Answer does not cite the code."
