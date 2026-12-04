@@ -1,5 +1,7 @@
 """Searching a repository by keywords, meaning, or both."""
 
+import hashlib
+import logging
 import math
 import os
 from pathlib import Path
@@ -10,6 +12,9 @@ from ._bm25_index import BM25Index
 from ._code_parser import CodeParser
 from ._embedder_base import EmbedderBase, Vectors
 from ._models import Chunk, RetrievedContext, SearchMode, SearchResult
+from ._sqlite_store import SQLiteStore
+
+logger = logging.getLogger(__name__)
 
 HYBRID_CANDIDATES = 50
 """How many results each method contributes before they are fused."""
@@ -25,6 +30,9 @@ EXCLUDED_DIRS = frozenset(
 )
 """Directory names that are never scanned, besides hidden ones."""
 
+DEFAULT_CACHE_DIR = Path.home() / ".cache" / "code-rag"
+"""Where :meth:`Retriever.from_repo` keeps the index of each repository."""
+
 
 class Retriever:
     """Searches the code chunks of a repository by keywords, meaning, or both."""
@@ -32,8 +40,9 @@ class Retriever:
     def __init__(
         self,
         chunks: list[Chunk],
+        embedder: EmbedderBase,
         *,
-        embedder: EmbedderBase | None = None,
+        vectors: Vectors | None = None,
     ) -> None:
         """Initialize the instance, indexing ``chunks``.
 
@@ -42,8 +51,10 @@ class Retriever:
         chunks
             Chunks to search.
         embedder
-            Needed for the ``embeddings`` and ``hybrid`` modes. Wrap it in
-            :class:`CachedEmbedder` to avoid embedding the chunks on every run.
+            Model that embeds the queries, and the chunks if ``vectors`` is
+            ``None``.
+        vectors
+            Vectors of ``chunks``, already computed with ``embedder``.
         """
         self.chunks = chunks
 
@@ -55,24 +66,22 @@ class Retriever:
         )
 
         self._embedder = embedder
-        self._vectors: Vectors | None = None
-        if embedder is not None:
-            self._vectors = embedder.embed(
-                [
-                    f"{c.kind.value} {c.qualified_name}\nfile: {c.file_path}\n"
-                    f"{c.docstring or ''}\n{c.code}"
-                    for c in self.chunks
-                ],
-            )
+        self._vectors = (
+            embedder.embed([_get_embedding_text(c) for c in self.chunks])
+            if vectors is None
+            else vectors
+        )
 
     @staticmethod
     def from_repo(
         repo_path: str | Path,
+        embedder: EmbedderBase,
         *,
-        embedder: EmbedderBase | None = None,
+        db_path: Path | None = None,
     ) -> "Retriever":
-        """Index the Python files under ``repo_path``.
+        """Index the Python files under ``repo_path``, reusing the stored index.
 
+        Only the files that changed since the last run are parsed and embedded.
         Hidden directories, ``*.egg-info`` directories and :data:`EXCLUDED_DIRS`
         are skipped.
 
@@ -81,7 +90,10 @@ class Retriever:
         repo_path
             Repository root.
         embedder
-            Passed to :meth:`__init__`.
+            Model that embeds the chunks and the queries.
+        db_path
+            SQLite file of the index. If ``None``, a file per repository and
+            model in :data:`DEFAULT_CACHE_DIR` is used.
 
         Returns
         -------
@@ -97,28 +109,76 @@ class Retriever:
         if not root.is_dir():
             raise NotADirectoryError(f"Not a directory: {root}")
 
-        parser = CodeParser()
-        chunks: list[Chunk] = []
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted(
-                d
-                for d in dirnames
-                if d not in EXCLUDED_DIRS
-                and not d.startswith(".")
-                and not d.endswith(".egg-info")
-            )
-            for filename in sorted(filenames):
-                if not filename.endswith(".py"):
-                    continue
-                path = Path(dirpath) / filename
-                chunks.extend(
-                    parser.parse(
-                        path.read_bytes(),
-                        path.relative_to(root).as_posix(),
-                    ),
-                )
+        index_hash = hashlib.sha256(
+            f"{root}\n{embedder.model_name}".encode(),
+        ).hexdigest()[:12]
+        index_path = (
+            db_path or DEFAULT_CACHE_DIR / f"{root.name}-{index_hash}.db"
+        )
+        with SQLiteStore(index_path) as store:
+            if (
+                store.get_meta("repo_root") != str(root)
+                or store.get_meta("model") != embedder.model_name
+            ):
+                store.clear()
+                store.set_meta("repo_root", str(root))
+                store.set_meta("model", embedder.model_name)
+            known = store.get_file_hashes()
 
-        return Retriever(chunks, embedder=embedder)
+            parser = CodeParser()
+            seen: set[str] = set()
+            changed: dict[str, tuple[str, list[Chunk]]] = {}
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = sorted(
+                    d
+                    for d in dirnames
+                    if d not in EXCLUDED_DIRS
+                    and not d.startswith(".")
+                    and not d.endswith(".egg-info")
+                )
+                for filename in sorted(filenames):
+                    if not filename.endswith(".py"):
+                        continue
+                    path = Path(dirpath) / filename
+                    file_path = path.relative_to(root).as_posix()
+                    source = path.read_bytes()
+                    sha256 = hashlib.sha256(source).hexdigest()
+                    seen.add(file_path)
+                    if known.get(file_path) != sha256:
+                        changed[file_path] = (
+                            sha256,
+                            parser.parse(source, file_path),
+                        )
+
+            new_chunks = [c for _, chunks in changed.values() for c in chunks]
+            if new_chunks:
+                logger.info("Embedding %d chunks", len(new_chunks))
+            vectors = embedder.embed(
+                [_get_embedding_text(c) for c in new_chunks],
+            )
+            start = 0
+            for file_path, (sha256, chunks) in changed.items():
+                end = start + len(chunks)
+                store.replace_file(
+                    file_path,
+                    sha256,
+                    chunks,
+                    vectors[start:end],
+                )
+                start = end
+            removed = sorted(set(known) - seen)
+            store.remove_files(removed)
+            logger.info(
+                "Indexed %s: %d changed, %d unchanged, %d removed files",
+                root,
+                len(changed),
+                len(seen) - len(changed),
+                len(removed),
+            )
+
+            chunks, vectors = store.get_chunks()
+
+        return Retriever(chunks, embedder, vectors=vectors)
 
     def search(
         self,
@@ -146,8 +206,7 @@ class Retriever:
         Raises
         ------
         ValueError
-            If ``query`` is empty, or ``mode`` needs an embedder and there is
-            none.
+            If ``query`` is empty.
         """
         if not query.strip():
             raise ValueError("Query must not be empty")
@@ -234,11 +293,15 @@ class Retriever:
         query: str,
         limit: int,
     ) -> list[tuple[int, float]]:
-        if self._embedder is None or self._vectors is None:
-            raise ValueError("This search mode needs an embedder")
-
         scores = self._vectors @ self._embedder.embed([query])[0]
         return [
             (int(i), float(scores[i]))
             for i in np.argsort(-scores, kind="stable")[:limit]
         ]
+
+
+def _get_embedding_text(chunk: Chunk) -> str:
+    return (
+        f"{chunk.kind.value} {chunk.qualified_name}\nfile: {chunk.file_path}\n"
+        f"{chunk.docstring or ''}\n{chunk.code}"
+    )

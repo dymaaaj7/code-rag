@@ -2,7 +2,6 @@
 
 from ._answer import SYSTEM_PROMPT, generate_answer
 from ._bm25_index import K1, STOP_WORDS, B, BM25Index, tokenize
-from ._cached_embedder import DEFAULT_CACHE_DIR, CachedEmbedder
 from ._code_parser import CodeParser
 from ._embedder_base import EmbedderBase, Vectors
 from ._models import (
@@ -14,11 +13,13 @@ from ._models import (
 )
 from ._retriever import (
     CHARS_PER_TOKEN,
+    DEFAULT_CACHE_DIR,
     EXCLUDED_DIRS,
     HYBRID_CANDIDATES,
     RRF_K,
     Retriever,
 )
+from ._sqlite_store import SCHEMA, SQLiteStore
 from ._transformer_embedder import (
     BATCH_SIZE,
     DEFAULT_MODEL,

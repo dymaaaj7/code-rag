@@ -11,11 +11,10 @@ import uvicorn
 from dotenv import find_dotenv, load_dotenv
 
 from ._answer import generate_answer
-from ._cached_embedder import CachedEmbedder
 from ._models import SearchMode
 from ._retriever import Retriever
 from ._server import create_app
-from ._transformer_embedder import TransformerEmbedder
+from ._transformer_embedder import DEFAULT_MODEL, TransformerEmbedder
 
 
 def main(argv: list[str] | None = None) -> int:  # noqa: C901
@@ -36,13 +35,24 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
     logging.getLogger("code_rag").setLevel(logging.INFO)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("repo", type=Path, help="repository root")
+    common.add_argument(
+        "repo",
+        type=Path,
+        help="repository root; the first run embeds all of it, later runs "
+        "only the files that changed",
+    )
     common.add_argument(
         "--mode",
         choices=[m.value for m in SearchMode],
         default=SearchMode.HYBRID.value,
-        help="ranking method (default: %(default)s; all but bm25 embed the "
-        "repository on first use, which takes minutes on a CPU)",
+        help="ranking method (default: %(default)s)",
+    )
+    common.add_argument(
+        "--db",
+        type=Path,
+        metavar="PATH",
+        help="index file (default: one per repository and model in "
+        "~/.cache/code-rag/)",
     )
 
     parser = argparse.ArgumentParser(
@@ -94,13 +104,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
             return 2
 
     mode = SearchMode(args.mode)
-    embedder = (
-        None
-        if mode == SearchMode.BM25
-        else CachedEmbedder(TransformerEmbedder())
+    embedder = TransformerEmbedder(
+        model_name=os.environ.get("EMBEDDING_MODEL", DEFAULT_MODEL),
     )
     try:
-        retriever = Retriever.from_repo(args.repo, embedder=embedder)
+        retriever = Retriever.from_repo(args.repo, embedder, db_path=args.db)
         if args.command == "search":
             results = retriever.search(args.query, limit=args.limit, mode=mode)
         elif args.command in ("context", "ask"):

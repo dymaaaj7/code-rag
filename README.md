@@ -21,7 +21,8 @@ repository ─► chunks ─► BM25 ─────────┐
 2. **Search**, in one of three modes:
    - `bm25`: keyword match, written from scratch;
    - `embeddings`: meaning match with
-     [jina-embeddings-v2-base-code](https://huggingface.co/jinaai/jina-embeddings-v2-base-code);
+     [jina-embeddings-v2-base-code](https://huggingface.co/jinaai/jina-embeddings-v2-base-code)
+     by default, or another model set in `EMBEDDING_MODEL`;
    - `hybrid` (default): both rankings merged with reciprocal rank fusion.
 3. **Context:** the best chunks are packed into a token budget (4000 by
    default), skipping overlapping ones.
@@ -62,7 +63,8 @@ pip install -e .
 
 Copy `.env.example` to `.env` in the directory you run
 `code-rag` from, and fill in the URL, key and model of your provider (Kimi,
-GLM, a local Ollama, ...). Only `ask` and `serve` need it.
+GLM, a local Ollama, ...). Only `ask` and `serve` need it. `EMBEDDING_MODEL`
+picks the Hugging Face embedding model; each model gets its own index.
 
 ### 3. Build the web UI
 
@@ -79,10 +81,9 @@ code-rag serve path/to/repo
 Open <http://localhost:8000>, ask a question, and click a citation in the
 answer to jump to the code it cites.
 
-The first run in `hybrid` or `embeddings` mode embeds the whole repository,
-which takes minutes on a CPU for a large one; the vectors are cached in
-`~/.cache/code-rag/`, so later runs start fast. Add `--mode bm25` to skip the
-embedding model.
+The first run embeds the whole repository. The index is kept in a SQLite file
+in `~/.cache/code-rag/`, and later runs only parse and embed the files that
+changed.
 
 ## Command line
 
@@ -102,16 +103,16 @@ The API behind the UI has two endpoints, `POST /api/context` and
 
 ```text
 src/code_rag/
-  _code_parser.py         tree-sitter chunking
-  _bm25_index.py          BM25 from scratch
-  _transformer_embedder.py, _cached_embedder.py
-                          embedding model and its on-disk cache
-  _retriever.py           search modes, hybrid fusion, context packing
-  _answer.py              prompt and streamed LLM answer
-  _cli.py, _server.py     command line and web API
-frontend/                 React + TypeScript UI, built into src/code_rag/ui/
-evals/                    evaluation questions and script
-tests/                    tests on a small sample repository
+  _code_parser.py           tree-sitter chunking
+  _bm25_index.py            BM25 from scratch
+  _transformer_embedder.py  embedding model
+  _sqlite_store.py          index on disk, file by file
+  _retriever.py             indexing, search modes, hybrid fusion, context packing
+  _answer.py                prompt and streamed LLM answer
+  _cli.py, _server.py       command line and web API
+frontend/                   React + TypeScript UI, built into src/code_rag/ui/
+evals/                      evaluation questions and script
+tests/                      tests on a small sample repository
 ```
 
 ## Development
@@ -129,8 +130,6 @@ server.
 ## Limitations
 
 - Only Python is parsed.
-- The index lives in memory and is rebuilt on every start; only the embeddings
-  are cached.
 - Token counts are estimated from the number of characters, not counted with
   the model's tokenizer.
 - The evaluation covers one repository and 35 questions.

@@ -24,9 +24,15 @@ def embedder() -> TransformerEmbedder:
 
 
 @pytest.fixture(scope="session")
-def retriever(embedder: TransformerEmbedder) -> Retriever:
-    """Index the sample repository with BM25 and the embedding model."""
-    return Retriever.from_repo(FIXTURE_REPO, embedder=embedder)
+def db_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Get a temporary index file of the sample repository."""
+    return tmp_path_factory.mktemp("index") / "index.db"
+
+
+@pytest.fixture(scope="session")
+def retriever(embedder: TransformerEmbedder, db_path: Path) -> Retriever:
+    """Index the sample repository into a temporary database."""
+    return Retriever.from_repo(FIXTURE_REPO, embedder, db_path=db_path)
 
 
 @pytest.fixture(scope="session")

@@ -11,20 +11,22 @@ reports, for each mode:
 Usage::
 
     python evals/run_eval.py                  # all modes
-    python evals/run_eval.py --modes bm25     # skip the embedding model
+    python evals/run_eval.py --modes bm25     # keyword search only
     python evals/run_eval.py --verbose        # also print each question's rank
 
-The first run with embeddings embeds every chunk, which takes minutes on a
-CPU; the vectors are cached for later runs.
+The first run embeds every chunk; later runs reuse the stored index. Set
+``EMBEDDING_MODEL`` to evaluate another embedding model; each model gets its
+own index.
 """
 
 import argparse
 import json
+import os
 import subprocess
 from pathlib import Path
 
 from code_rag import (
-    CachedEmbedder,
+    DEFAULT_MODEL,
     Chunk,
     Retriever,
     SearchMode,
@@ -83,12 +85,10 @@ def main() -> None:
         )
     questions = json.loads((HERE / "flask_queries.json").read_text())
     modes = [SearchMode(m) for m in args.modes]
-    embedder = (
-        CachedEmbedder(TransformerEmbedder())
-        if any(m != SearchMode.BM25 for m in modes)
-        else None
+    embedder = TransformerEmbedder(
+        model_name=os.environ.get("EMBEDDING_MODEL", DEFAULT_MODEL),
     )
-    retriever = Retriever.from_repo(REPO, embedder=embedder)
+    retriever = Retriever.from_repo(REPO, embedder)
 
     ranks: dict[SearchMode, list[int | None]] = {}
     hits: dict[SearchMode, dict[int, int]] = {}
