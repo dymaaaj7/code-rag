@@ -173,7 +173,7 @@ class Retriever:
             for doc_id, score in ranked[:limit]
         ]
 
-    def context(
+    def get_context(
         self,
         query: str,
         *,

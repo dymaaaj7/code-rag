@@ -17,15 +17,17 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu  # optional: 
 pip install -e .
 
 code-rag search path/to/repo "where are session cookies signed"
-code-rag context path/to/repo "set a cookie" --mode hybrid --budget 4000
-code-rag ask path/to/repo "how are sessions stored?" --mode hybrid
+code-rag context path/to/repo "set a cookie" --budget 4000
+code-rag ask path/to/repo "how are sessions stored?"
 ```
 
-`embeddings` and `hybrid` embed the repository on first use, which takes
-minutes on a CPU; the vectors are cached in `~/.cache/code-rag/`.
+The default `hybrid` mode embeds the repository on first use, which takes
+minutes on a CPU; the vectors are cached in `~/.cache/code-rag/`. Add
+`--mode bm25` for instant keyword search without the embedding model.
 
 `ask` works with any OpenAI-compatible API (Kimi, GLM, Ollama, ...):
-copy `.env.example` to `.env` and fill it in.
+copy `.env.example` to `.env` in the directory you run `code-rag` from, and
+fill it in.
 
 ## Evaluation
 

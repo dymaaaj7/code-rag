@@ -1,6 +1,6 @@
 """Retrieval-augmented generation over a code repository, built from scratch."""
 
-from ._answer import SYSTEM_PROMPT, answer
+from ._answer import SYSTEM_PROMPT, generate_answer
 from ._bm25_index import K1, STOP_WORDS, B, BM25Index, tokenize
 from ._cached_embedder import DEFAULT_CACHE_DIR, CachedEmbedder
 from ._code_parser import CodeParser

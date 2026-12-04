@@ -97,7 +97,7 @@ def main() -> None:
                 ),
             )
             for budget in BUDGETS:
-                context = retriever.context(
+                context = retriever.get_context(
                     q["query"],
                     token_budget=budget,
                     mode=mode,
