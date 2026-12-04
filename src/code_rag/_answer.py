@@ -25,8 +25,6 @@ def answer(
 ) -> Iterator[str]:
     """Answer ``question`` with an LLM, using the code in ``context``.
 
-    Works with any provider that has an OpenAI-compatible chat API.
-
     Parameters
     ----------
     question
@@ -34,7 +32,7 @@ def answer(
     context
         Code chunks from :meth:`Retriever.context`.
     client
-        Client pointed at the provider's API.
+        Client pointed at any provider with an OpenAI-compatible chat API.
     model
         Model name, as the provider calls it.
 
@@ -49,11 +47,13 @@ def answer(
             {"role": "system", "content": SYSTEM_PROMPT},
             {
                 "role": "user",
-                "content": f"<code>\n{context.text}\n</code>\n\nQuestion: {question}",
+                "content": (
+                    f"<code>\n{context.text}\n</code>\n\nQuestion: {question}"
+                ),
             },
         ],
         stream=True,
     )
-    for chunk in stream:
-        if chunk.choices and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    for event in stream:
+        if event.choices and event.choices[0].delta.content:
+            yield event.choices[0].delta.content
