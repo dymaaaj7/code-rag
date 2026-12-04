@@ -32,7 +32,7 @@ code-rag = "code_rag._cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"code_rag" = ["**/py.typed"]
+"code_rag" = ["**/py.typed", "ui/**"]
 
 [tool.setuptools.dynamic]
 version = { attr = "code_rag._version.__version__" }

@@ -24,7 +24,15 @@ code-rag serve path/to/repo
 
 `serve` indexes the repository once and serves a web API on
 `http://localhost:8000` (`POST /api/context`, `POST /api/ask`; interactive docs
-at `/docs`).
+at `/docs`). It also serves the web UI at `/`, once the UI is built:
+
+```bash
+cd frontend && npm install && npm run build
+```
+
+While working on the UI, run `npm run dev` in `frontend/` next to
+`code-rag serve`: the page reloads on every change, and its `/api` requests go
+to the running server.
 
 The default `hybrid` mode embeds the repository on first use, which takes
 minutes on a CPU; the vectors are cached in `~/.cache/code-rag/`. Add

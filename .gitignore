@@ -10,6 +10,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /evals/repos/
+node_modules/
+/src/code_rag/ui/
 
 # Editors / local tools
 .vscode/
