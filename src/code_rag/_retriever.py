@@ -1,7 +1,6 @@
 """Searching a repository by keywords, meaning, or both."""
 
 import os
-from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -25,14 +24,12 @@ EXCLUDED_DIRS = frozenset(
 
 
 class Retriever:
-    """Searches the code chunks of a repository by keywords, meaning, or both.
-
-    Everything is kept in memory.
-    """
+    """Searches the code chunks of a repository by keywords, meaning, or both."""
 
     def __init__(
         self,
-        chunks: Sequence[Chunk],
+        chunks: list[Chunk],
+        *,
         embedder: EmbedderBase | None = None,
     ) -> None:
         """Initialize the instance, indexing ``chunks``.
@@ -45,8 +42,7 @@ class Retriever:
             Needed for the ``embeddings`` and ``hybrid`` modes. Wrap it in
             :class:`CachedEmbedder` to avoid embedding the chunks on every run.
         """
-        self.chunks = list(chunks)
-        """Indexed chunks; document IDs are indices into this list."""
+        self.chunks = chunks
 
         self._bm25 = BM25Index(
             [
@@ -66,10 +62,10 @@ class Retriever:
                 ],
             )
 
-    @classmethod
+    @staticmethod
     def from_repo(
-        cls,
         repo_path: str | Path,
+        *,
         embedder: EmbedderBase | None = None,
     ) -> "Retriever":
         """Index the Python files under ``repo_path``.
@@ -97,6 +93,7 @@ class Retriever:
         root = Path(repo_path).expanduser().resolve()
         if not root.is_dir():
             raise NotADirectoryError(f"Not a directory: {root}")
+
         parser = CodeParser()
         chunks: list[Chunk] = []
         for dirpath, dirnames, filenames in os.walk(root):
@@ -117,13 +114,14 @@ class Retriever:
                         path.relative_to(root).as_posix(),
                     ),
                 )
-        return cls(chunks, embedder)
+
+        return Retriever(chunks, embedder=embedder)
 
     def search(
         self,
         query: str,
-        limit: int = 10,
         *,
+        limit: int = 10,
         mode: SearchMode = SearchMode.BM25,
     ) -> list[SearchResult]:
         """Find the chunks that best match ``query``.
@@ -150,34 +148,23 @@ class Retriever:
         """
         if not query.strip():
             raise ValueError("Query must not be empty")
-        k = HYBRID_CANDIDATES if mode == SearchMode.HYBRID else limit
-
-        keyword: list[tuple[int, float]] = []
-        if mode != SearchMode.EMBEDDINGS:
-            keyword = self._bm25.search(query, k)
-
-        semantic: list[tuple[int, float]] = []
-        if mode != SearchMode.BM25:
-            if self._embedder is None or self._vectors is None:
-                raise ValueError(
-                    f"Search mode {mode.value!r} needs an embedder",
-                )
-            scores = self._vectors @ self._embedder.embed([query])[0]
-            semantic = [
-                (int(i), float(scores[i]))
-                for i in np.argsort(-scores, kind="stable")[:k]
-            ]
+        if not self.chunks:
+            return []
 
         if mode == SearchMode.BM25:
-            ranked = keyword
+            ranked = self._bm25.search(query, limit)
         elif mode == SearchMode.EMBEDDINGS:
-            ranked = semantic
+            ranked = self._search_vectors(query, limit)
         else:
             fused: dict[int, float] = {}
-            for ranking in (keyword, semantic):
+            for ranking in (
+                self._bm25.search(query, HYBRID_CANDIDATES),
+                self._search_vectors(query, HYBRID_CANDIDATES),
+            ):
                 for rank, (doc_id, _) in enumerate(ranking, start=1):
                     fused[doc_id] = fused.get(doc_id, 0.0) + 1 / (RRF_K + rank)
             ranked = sorted(fused.items(), key=lambda item: (-item[1], item[0]))
+
         return [
             SearchResult(chunk=self.chunks[doc_id], score=score)
             for doc_id, score in ranked[:limit]
@@ -186,8 +173,8 @@ class Retriever:
     def context(
         self,
         query: str,
-        token_budget: int = 4000,
         *,
+        token_budget: int = 4000,
         candidates: int = 20,
         mode: SearchMode = SearchMode.BM25,
     ) -> RetrievedContext:
@@ -210,6 +197,20 @@ class Retriever:
             The selected chunks, ready to put in a prompt.
         """
         return pack_context(
-            self.search(query, candidates, mode=mode),
+            self.search(query, limit=candidates, mode=mode),
             token_budget,
         )
+
+    def _search_vectors(
+        self,
+        query: str,
+        limit: int,
+    ) -> list[tuple[int, float]]:
+        if self._embedder is None or self._vectors is None:
+            raise ValueError("This search mode needs an embedder")
+
+        scores = self._vectors @ self._embedder.embed([query])[0]
+        return [
+            (int(i), float(scores[i]))
+            for i in np.argsort(-scores, kind="stable")[:limit]
+        ]

@@ -26,7 +26,7 @@ def embedder() -> TransformerEmbedder:
 @pytest.fixture(scope="session")
 def retriever(embedder: TransformerEmbedder) -> Retriever:
     """Index the sample repository with BM25 and the embedding model."""
-    return Retriever.from_repo(FIXTURE_REPO, embedder)
+    return Retriever.from_repo(FIXTURE_REPO, embedder=embedder)
 
 
 @pytest.fixture(scope="session")

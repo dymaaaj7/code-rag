@@ -4,7 +4,6 @@ import heapq
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
 
 STOP_WORDS = frozenset(
     {
@@ -57,7 +56,7 @@ def tokenize(text: str) -> list[str]:
 class BM25Index:
     """Okapi BM25 ranking of texts, using an inverted index."""
 
-    def __init__(self, texts: Sequence[str]) -> None:
+    def __init__(self, texts: list[str]) -> None:
         """Initialize the instance.
 
         Parameters
