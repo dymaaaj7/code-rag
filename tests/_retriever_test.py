@@ -1,4 +1,6 @@
+import logging
 import math
+import shutil
 from pathlib import Path
 
 import pytest
@@ -58,8 +60,10 @@ def test_context_packs_the_best_chunks(retriever: Retriever) -> None:
     assert "### shop/auth.py:" in context.text
 
 
-def test_context_formats_chunks_as_markdown() -> None:
-    retriever = Retriever([_chunk("load", 3, 5, "def load(): pass")])
+def test_context_formats_chunks_as_markdown(
+    embedder: TransformerEmbedder,
+) -> None:
+    retriever = Retriever([_chunk("load", 3, 5, "def load(): pass")], embedder)
     context = retriever.get_context("load")
     assert context.text == (
         "### app.py:3-5 (function load)\n```python\ndef load(): pass\n```\n"
@@ -67,10 +71,12 @@ def test_context_formats_chunks_as_markdown() -> None:
     assert context.tokens == math.ceil(len(context.text) / CHARS_PER_TOKEN)
 
 
-def test_context_skips_what_does_not_fit() -> None:
+def test_context_skips_what_does_not_fit(
+    embedder: TransformerEmbedder,
+) -> None:
     big = _chunk("big", 1, 10, "cache " * 1000)
     small = _chunk("small", 20, 22, "cache")
-    retriever = Retriever([big, small])
+    retriever = Retriever([big, small], embedder)
     ranked = [r.chunk.qualified_name for r in retriever.search("cache")]
     assert ranked == ["big", "small"], "Big chunk should rank first."
 
@@ -79,7 +85,9 @@ def test_context_skips_what_does_not_fit() -> None:
     assert context.tokens <= 200  # noqa: PLR2004
 
 
-def test_context_skips_chunks_overlapping_a_selected_one() -> None:
+def test_context_skips_chunks_overlapping_a_selected_one(
+    embedder: TransformerEmbedder,
+) -> None:
     method = _chunk(
         "Cart.total",
         5,
@@ -96,7 +104,7 @@ def test_context_skips_chunks_overlapping_a_selected_one() -> None:
         kind=ChunkKind.CLASS,
     )
     helper = _chunk("helper", 30, 31, "def helper(): return price")
-    retriever = Retriever([cls, method, helper])
+    retriever = Retriever([cls, method, helper], embedder)
     ranked = [r.chunk.qualified_name for r in retriever.search("total price")]
     assert ranked == ["Cart.total", "Cart", "helper"], "Unexpected ranking."
 
@@ -107,23 +115,76 @@ def test_context_skips_chunks_overlapping_a_selected_one() -> None:
     ]
 
 
-def test_context_of_empty_repo_is_empty() -> None:
-    context = Retriever([]).get_context("anything")
+def test_context_of_empty_repo_is_empty(
+    embedder: TransformerEmbedder,
+) -> None:
+    context = Retriever([], embedder).get_context("anything")
     assert context.text == ""
     assert context.results == []
 
 
-def test_from_repo_rejects_missing_dir(tmp_path: Path) -> None:
+def test_from_repo_rejects_missing_dir(
+    tmp_path: Path,
+    embedder: TransformerEmbedder,
+) -> None:
     with pytest.raises(NotADirectoryError):
-        Retriever.from_repo(tmp_path / "missing")
+        Retriever.from_repo(tmp_path / "missing", embedder)
 
 
 def test_empty_repo_finds_nothing(
     tmp_path: Path,
     embedder: TransformerEmbedder,
 ) -> None:
-    empty = Retriever.from_repo(tmp_path, embedder=embedder)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    empty = Retriever.from_repo(repo, embedder, db_path=tmp_path / "index.db")
     assert empty.search("cart", mode=SearchMode.HYBRID) == []
+
+
+def test_index_only_processes_changed_files(
+    tmp_path: Path,
+    embedder: TransformerEmbedder,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo = tmp_path / "repo"
+    shutil.copytree(FIXTURE_REPO, repo)
+    db_path = tmp_path / "index.db"
+    caplog.set_level(logging.INFO, logger="code_rag")
+    Retriever.from_repo(repo, embedder, db_path=db_path)
+    assert "3 changed, 0 unchanged, 0 removed" in caplog.text
+
+    caplog.clear()
+    Retriever.from_repo(repo, embedder, db_path=db_path)
+    assert "0 changed, 3 unchanged, 0 removed" in caplog.text, (
+        "Unchanged files were indexed again."
+    )
+
+    caplog.clear()
+    with (repo / "shop" / "cart.py").open("a") as file:
+        file.write("\n\ndef empty_cart():\n    pass\n")
+    (repo / "web" / "checkout.py").unlink()
+    retriever = Retriever.from_repo(repo, embedder, db_path=db_path)
+    assert "1 changed, 1 unchanged, 1 removed" in caplog.text
+    names = {c.qualified_name for c in retriever.chunks}
+    assert "empty_cart" in names, "Changed file not indexed again."
+    assert "format_price" not in names, "Removed file still indexed."
+    places = [(c.file_path, c.start_line) for c in retriever.chunks]
+    assert len(places) == len(set(places)), "A chunk is stored twice."
+
+
+def test_index_of_another_repo_starts_over(
+    tmp_path: Path,
+    embedder: TransformerEmbedder,
+) -> None:
+    db_path = tmp_path / "index.db"
+    Retriever.from_repo(FIXTURE_REPO, embedder, db_path=db_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "tool.py").write_text("def run():\n    pass\n")
+    retriever = Retriever.from_repo(other, embedder, db_path=db_path)
+    assert [c.file_path for c in retriever.chunks] == ["tool.py"], (
+        "Chunks of the previous repository left in the index."
+    )
 
 
 def test_embeddings_mode(retriever: Retriever) -> None:
@@ -141,12 +202,6 @@ def test_hybrid_fuses_both_rankings(retriever: Retriever) -> None:
         "Top results differ."
     )
     assert hybrid[0].score == pytest.approx(2 / (RRF_K + 1)), "Wrong RRF score."
-
-
-def test_modes_other_than_bm25_need_an_embedder() -> None:
-    bare = Retriever(Retriever.from_repo(FIXTURE_REPO).chunks)
-    with pytest.raises(ValueError, match="needs an embedder"):
-        bare.search("cart", mode=SearchMode.HYBRID)
 
 
 def _chunk(
