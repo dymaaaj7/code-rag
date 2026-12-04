@@ -9,7 +9,7 @@ import numpy as np
 from ._bm25_index import BM25Index
 from ._code_parser import CodeParser
 from ._context_packer import pack_context
-from ._embedder_base import Embedder, Vectors
+from ._embedder_base import EmbedderBase, Vectors
 from ._models import Chunk, RetrievedContext, SearchMode, SearchResult
 
 HYBRID_CANDIDATES = 50
@@ -33,7 +33,7 @@ class Retriever:
     def __init__(
         self,
         chunks: Sequence[Chunk],
-        embedder: Embedder | None = None,
+        embedder: EmbedderBase | None = None,
     ) -> None:
         """Initialize the instance, indexing ``chunks``.
 
@@ -70,7 +70,7 @@ class Retriever:
     def from_repo(
         cls,
         repo_path: str | Path,
-        embedder: Embedder | None = None,
+        embedder: EmbedderBase | None = None,
     ) -> "Retriever":
         """Index the Python files under ``repo_path``.
 

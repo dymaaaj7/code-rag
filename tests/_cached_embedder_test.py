@@ -30,9 +30,22 @@ def test_cached_texts_never_reach_the_model(
     np.testing.assert_array_equal(second[1], first[0])
 
 
-def test_cache_with_no_texts(
+def test_cache_with_no_texts(tmp_path: Path) -> None:
+    missing_model = TransformerEmbedder("no-such/model")
+    vectors = CachedEmbedder(missing_model, tmp_path / "cache.npz").embed([])
+    assert vectors.size == 0, "Expected no vectors."
+
+
+def test_cache_file_is_replaced_whole(
     embedder: TransformerEmbedder,
     tmp_path: Path,
 ) -> None:
-    vectors = CachedEmbedder(embedder, tmp_path / "cache.npz").embed([])
-    assert vectors.size == 0, "Expected no vectors."
+    path = tmp_path / "cache.npz"
+    (tmp_path / "cache.npz.tmp").write_bytes(b"left by an interrupted run")
+    CachedEmbedder(embedder, path).embed(["alpha"])
+
+    assert [p.name for p in tmp_path.iterdir()] == ["cache.npz"], (
+        "Temporary file left behind."
+    )
+    reloaded = CachedEmbedder(TransformerEmbedder("no-such/model"), path)
+    assert len(reloaded.embed(["alpha"])) == 1, "Cache file not readable."
