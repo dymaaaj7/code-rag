@@ -12,16 +12,18 @@ dependencies = [
     "numpy",
     "openai>=1.0",
     "pydantic>=2.7",
+    "fastapi",
     "python-dotenv",
     "torch",
     "transformers>=4.40,<5",
     "tree-sitter>=0.23",
     "tree-sitter-python>=0.23",
+    "uvicorn",
 ]
 
 [project.optional-dependencies]
 dev = ["mypy", "ruff"]
-test = ["pytest"]
+test = ["httpx", "pytest"]
 
 [project.scripts]
 code-rag = "code_rag._cli:main"

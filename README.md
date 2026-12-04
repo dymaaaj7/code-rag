@@ -19,13 +19,18 @@ pip install -e .
 code-rag search path/to/repo "where are session cookies signed"
 code-rag context path/to/repo "set a cookie" --budget 4000
 code-rag ask path/to/repo "how are sessions stored?"
+code-rag serve path/to/repo
 ```
+
+`serve` indexes the repository once and serves a web API on
+`http://localhost:8000` (`POST /api/context`, `POST /api/ask`; interactive docs
+at `/docs`).
 
 The default `hybrid` mode embeds the repository on first use, which takes
 minutes on a CPU; the vectors are cached in `~/.cache/code-rag/`. Add
 `--mode bm25` for instant keyword search without the embedding model.
 
-`ask` works with any OpenAI-compatible API (Kimi, GLM, Ollama, ...):
+`ask` and `serve` work with any OpenAI-compatible API (Kimi, GLM, Ollama, ...):
 copy `.env.example` to `.env` in the directory you run `code-rag` from, and
 fill it in.
 
